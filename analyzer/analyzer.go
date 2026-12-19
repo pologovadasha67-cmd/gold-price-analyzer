@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -11,6 +12,17 @@ const (
 	MinCount = 5
 	MaxCount = 100
 )
+
+// PriceValidationError описує некоректну ціну у вхідному наборі.
+type PriceValidationError struct {
+	Index  int
+	Value  float64
+	Reason string
+}
+
+func (e *PriceValidationError) Error() string {
+	return fmt.Sprintf("некоректна ціна [%d] = %v PLN: %s", e.Index, e.Value, e.Reason)
+}
 
 // PriceCategory представляє предметну категорію ціни золота.
 type PriceCategory string
@@ -49,8 +61,26 @@ func NewGoldPriceSeries(subject string, values []float64) (GoldPriceSeries, erro
 		return GoldPriceSeries{}, fmt.Errorf("кількість значень має бути від %d до %d, отримано %d", MinCount, MaxCount, len(values))
 	}
 	for i, v := range values {
+		if math.IsNaN(v) {
+			return GoldPriceSeries{}, &PriceValidationError{
+				Index:  i,
+				Value:  v,
+				Reason: "значення є NaN",
+			}
+		}
+		if math.IsInf(v, 0) {
+			return GoldPriceSeries{}, &PriceValidationError{
+				Index:  i,
+				Value:  v,
+				Reason: "значення є нескінченністю (Inf)",
+			}
+		}
 		if v < MinPrice || v > MaxPrice {
-			return GoldPriceSeries{}, fmt.Errorf("значення [%d] = %.2f виходить за межі %.2f-%.2f PLN", i, v, MinPrice, MaxPrice)
+			return GoldPriceSeries{}, &PriceValidationError{
+				Index:  i,
+				Value:  v,
+				Reason: fmt.Sprintf("виходить за межі %.2f-%.2f PLN", MinPrice, MaxPrice),
+			}
 		}
 	}
 

@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"errors"
 	"math"
 	"testing"
 )
@@ -112,6 +113,51 @@ func TestGoldPriceSeriesAnalyze(t *testing.T) {
 			}
 			if len(res.RepeatsMap) != tc.wantRepeats {
 				t.Errorf("RepeatsMap: очікувалося %d, отримано %d", tc.wantRepeats, len(res.RepeatsMap))
+			}
+		})
+	}
+}
+func TestNewGoldPriceSeries_PriceValidationError(t *testing.T) {
+	tests := []struct {
+		name      string
+		values    []float64
+		wantIndex int
+	}{
+		{
+			name:      "NaN на позиції 2",
+			values:    []float64{150.0, 200.0, math.NaN(), 300.0, 400.0},
+			wantIndex: 2,
+		},
+		{
+			name:      "+Inf на позиції 0",
+			values:    []float64{math.Inf(1), 200.0, 250.0, 300.0, 400.0},
+			wantIndex: 0,
+		},
+		{
+			name:      "-Inf на позиції 4",
+			values:    []float64{150.0, 200.0, 250.0, 300.0, math.Inf(-1)},
+			wantIndex: 4,
+		},
+		{
+			name:      "ціна поза діапазоном на позиції 1",
+			values:    []float64{150.0, 650.0, 250.0, 300.0, 400.0},
+			wantIndex: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewGoldPriceSeries("2025", tc.values)
+			if err == nil {
+				t.Fatalf("очікувалася помилка PriceValidationError, отримано nil")
+			}
+
+			var valErr *PriceValidationError
+			if !errors.As(err, &valErr) {
+				t.Fatalf("очікувався тип *PriceValidationError, отримано %T: %v", err, err)
+			}
+			if valErr.Index != tc.wantIndex {
+				t.Errorf("Index: очікувалося %d, отримано %d", tc.wantIndex, valErr.Index)
 			}
 		})
 	}
