@@ -1,6 +1,79 @@
 package analyzer
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
+
+const (
+	MinPrice = 100.0
+	MaxPrice = 600.0
+	MinCount = 5
+	MaxCount = 100
+)
+
+// PriceCategory представляє предметну категорію ціни золота.
+type PriceCategory string
+
+const (
+	CategoryLow      PriceCategory = "Низька"
+	CategoryModerate PriceCategory = "Помірна"
+	CategoryHigh     PriceCategory = "Висока"
+	CategoryPeak     PriceCategory = "Пікова"
+)
+
+// CategoryOrder задає фіксований порядок категорій для виводу.
+var CategoryOrder = []PriceCategory{
+	CategoryLow,
+	CategoryModerate,
+	CategoryHigh,
+	CategoryPeak,
+}
+
+// GoldPriceSeries зберігає перевірений набір вхідних даних для аналізу.
+type GoldPriceSeries struct {
+	subject string
+	values  []float64
+}
+
+// NewGoldPriceSeries створює та перевіряє екземпляр GoldPriceSeries.
+func NewGoldPriceSeries(subject string, values []float64) (GoldPriceSeries, error) {
+	cleaned := strings.TrimSpace(subject)
+	if cleaned == "" {
+		return GoldPriceSeries{}, fmt.Errorf("предметний параметр не може бути порожнім")
+	}
+	if len([]rune(cleaned)) > 100 {
+		return GoldPriceSeries{}, fmt.Errorf("предметний параметр занадто довгий (максимум 100 символів)")
+	}
+	if len(values) < MinCount || len(values) > MaxCount {
+		return GoldPriceSeries{}, fmt.Errorf("кількість значень має бути від %d до %d, отримано %d", MinCount, MaxCount, len(values))
+	}
+	for i, v := range values {
+		if v < MinPrice || v > MaxPrice {
+			return GoldPriceSeries{}, fmt.Errorf("значення [%d] = %.2f виходить за межі %.2f-%.2f PLN", i, v, MinPrice, MaxPrice)
+		}
+	}
+
+	copied := make([]float64, len(values))
+	copy(copied, values)
+
+	return GoldPriceSeries{
+		subject: cleaned,
+		values:  copied,
+	}, nil
+}
+
+// Subject повертає очищений предметний параметр.
+func (s GoldPriceSeries) Subject() string {
+	return s.subject
+}
+
+// Values повертає копію зрізу цін, щоб зовнішній код не порушував інваріанти.
+func (s GoldPriceSeries) Values() []float64 {
+	copied := make([]float64, len(s.values))
+	copy(copied, s.values)
+	return copied
+}
 
 // Stats зберігає основні статистичні показники для зрізу цін.
 type Stats struct {
@@ -18,33 +91,36 @@ type Repeat struct {
 	Count int
 }
 
-// CategoryOrder задає фіксований порядок категорій для виводу.
-var CategoryOrder = []string{"Низька", "Помірна", "Висока", "Пікова"}
+// AnalysisResult об'єднує всі похідні результати аналізу.
+type AnalysisResult struct {
+	Stats         Stats
+	Categories    map[PriceCategory]int
+	RepeatsNested []Repeat
+	RepeatsMap    []Repeat
+}
 
-// ValidateData перевіряє контракт даних: кількість та діапазон 100-600 PLN.
-func ValidateData(values []float64, expectedCount int) error {
-	if len(values) != expectedCount {
-		return fmt.Errorf("очікувалося %d значень, отримано %d", expectedCount, len(values))
+// Analyze виконує повний аналіз перевіреного набору цін золота.
+func (s GoldPriceSeries) Analyze() AnalysisResult {
+	stats, categories := CalculateStats(s.values)
+	return AnalysisResult{
+		Stats:         stats,
+		Categories:    categories,
+		RepeatsNested: FindRepeatsNested(s.values),
+		RepeatsMap:    FindRepeatsMap(s.values),
 	}
-	for i, v := range values {
-		if v < 100.0 || v > 600.0 {
-			return fmt.Errorf("значення [%d] = %.2f виходить за межі 100-600 PLN", i, v)
-		}
-	}
-	return nil
 }
 
 // CalculateStats обчислює базову статистику та розподіл за категоріями за один прохід.
-func CalculateStats(values []float64) (Stats, map[string]int) {
+func CalculateStats(values []float64) (Stats, map[PriceCategory]int) {
 	sum := 0.0
 	minVal := values[0]
 	maxVal := values[0]
 
-	categories := map[string]int{
-		"Низька":  0,
-		"Помірна": 0,
-		"Висока":  0,
-		"Пікова":  0,
+	categories := map[PriceCategory]int{
+		CategoryLow:      0,
+		CategoryModerate: 0,
+		CategoryHigh:     0,
+		CategoryPeak:     0,
 	}
 
 	for _, v := range values {
@@ -57,13 +133,13 @@ func CalculateStats(values []float64) (Stats, map[string]int) {
 		}
 
 		if v < 200.0 {
-			categories["Низька"]++
+			categories[CategoryLow]++
 		} else if v < 300.0 {
-			categories["Помірна"]++
+			categories[CategoryModerate]++
 		} else if v < 450.0 {
-			categories["Висока"]++
+			categories[CategoryHigh]++
 		} else {
-			categories["Пікова"]++
+			categories[CategoryPeak]++
 		}
 	}
 
