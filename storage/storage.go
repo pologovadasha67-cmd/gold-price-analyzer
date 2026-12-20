@@ -20,7 +20,21 @@ const (
 	MaxJSONBytes  = 1 << 20 // 1 MiB (1 048 576 байтів)
 	MinCount      = 5
 	MaxCount      = 100
+	MinPrice      = 100.0
+	MaxPrice      = 600.0
 )
+
+// PriceValidationError описує помилку валідації ціни поза допустимим діапазоном.
+type PriceValidationError struct {
+	Index int
+	Value float64
+	Min   float64
+	Max   float64
+}
+
+func (e *PriceValidationError) Error() string {
+	return fmt.Sprintf("ціна values[%d] = %.2f PLN поза допустимим діапазоном [%.2f, %.2f]", e.Index, e.Value, e.Min, e.Max)
+}
 
 // Dataset представляє первинний набір даних для збереження та повторного офлайн-аналізу.
 type Dataset struct {
@@ -60,6 +74,14 @@ func ValidateDataset(d Dataset) error {
 	for i, v := range d.Values {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return fmt.Errorf("значення [%d] не є скінченним числом", i)
+		}
+		if v < MinPrice || v > MaxPrice {
+			return &PriceValidationError{
+				Index: i,
+				Value: v,
+				Min:   MinPrice,
+				Max:   MaxPrice,
+			}
 		}
 	}
 	return nil

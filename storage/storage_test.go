@@ -2,6 +2,7 @@ package storage
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -110,5 +111,42 @@ func TestWriteNewFile_NoOverwrite(t *testing.T) {
 	}
 	if string(got) != "original" {
 		t.Fatalf("наявний файл змінено: %q", string(got))
+	}
+}
+func TestDataset_PriceOutOfRange(t *testing.T) {
+	dir := t.TempDir()
+
+	// 1. MarshalDataset має відхилити ціну поза діапазоном
+	dsLow := sampleDataset(nil)
+	dsLow.Values[2] = 99.99
+
+	if _, err := MarshalDataset(dsLow); err == nil {
+		t.Fatal("очікувалась помилка MarshalDataset для ціни 99.99")
+	} else {
+		var pErr *PriceValidationError
+		if !errors.As(err, &pErr) {
+			t.Fatalf("очікувалась *PriceValidationError, отримано %T: %v", err, err)
+		}
+		if pErr.Index != 2 || pErr.Value != 99.99 {
+			t.Fatalf("неочікувані поля PriceValidationError: %+v", pErr)
+		}
+	}
+
+	// 2. LoadDataset має відхилити JSON із ціною вище 600.00
+	p := filepath.Join(dir, "high_price.json")
+	content := `{"schema_version":1,"variant":"gold-price-analyzer","subject":"2025","source":"generator","collected_at":"2026-12-20T16:00:00+02:00","unit":"PLN","values":[200,300,600.01,400,500]}`
+	if err := os.WriteFile(p, []byte(content), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadDataset(p); err == nil {
+		t.Fatal("очікувалась помилка LoadDataset для ціни 600.01")
+	} else {
+		var pErr *PriceValidationError
+		if !errors.As(err, &pErr) {
+			t.Fatalf("очікувалась *PriceValidationError, отримано %T: %v", err, err)
+		}
+		if pErr.Index != 2 || pErr.Value != 600.01 {
+			t.Fatalf("неочікувані поля PriceValidationError: %+v", pErr)
+		}
 	}
 }
